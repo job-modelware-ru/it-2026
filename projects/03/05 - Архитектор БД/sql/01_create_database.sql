@@ -1,7 +1,7 @@
 -- Abstracteam: физическая модель БД (проектная версия)
 -- СУБД: PostgreSQL
 -- В модели ровно 11 таблиц. Справочники и связующие сущности не расширяют этот состав.
--- Перед применением на реальной БД проверьте допущения из abstracteam_schema_notes.md.
+-- Скрипт предназначен для пустой базы данных PostgreSQL.
 
 BEGIN;
 
@@ -32,6 +32,7 @@ CREATE UNIQUE INDEX uq_users_email_lower ON users (lower(email));
 CREATE TABLE student_profiles (
     user_id    BIGINT PRIMARY KEY,
     about      TEXT,
+    study_year SMALLINT CHECK (study_year BETWEEN 1 AND 6),
     telegram   VARCHAR(64),
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -104,7 +105,7 @@ CREATE TABLE events (
     CONSTRAINT chk_events_name
         CHECK (length(btrim(name)) > 0),
     CONSTRAINT chk_events_dates
-        CHECK (end_date >= start_date)
+        CHECK (end_date >= start_date AND application_deadline <= end_date)
 );
 
 -- 7. Заявки на поиск команды. event_id NULL означает общую заявку.
@@ -161,7 +162,7 @@ CREATE TABLE responses (
     CONSTRAINT uq_responses_application_user UNIQUE (application_id, user_id)
 );
 
--- 10. Уведомления. Связи с мероприятиями, заявками и откликами намеренно отсутствуют.
+-- 10. Уведомления со ссылкой на объект события.
 CREATE TABLE notifications (
     notification_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     user_id         BIGINT NOT NULL,
@@ -169,6 +170,9 @@ CREATE TABLE notifications (
     channel         VARCHAR(20) NOT NULL,
     title           VARCHAR(200) NOT NULL,
     body            TEXT NOT NULL,
+    event_id        BIGINT REFERENCES events(event_id) ON DELETE SET NULL,
+    application_id  BIGINT REFERENCES applications(application_id) ON DELETE SET NULL,
+    response_id     BIGINT REFERENCES responses(response_id) ON DELETE SET NULL,
     read_at         TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -274,7 +278,7 @@ END;
 $$;
 
 CREATE TRIGGER trg_applications_close_when_no_places
-BEFORE INSERT OR UPDATE OF available_places ON applications
+BEFORE INSERT OR UPDATE OF available_places, status ON applications
 FOR EACH ROW EXECUTE FUNCTION close_application_when_no_places();
 
 -- Нельзя откликнуться на собственную или закрытую заявку.
@@ -296,11 +300,20 @@ BEGIN
         RAISE EXCEPTION 'Application % does not exist', NEW.application_id;
     END IF;
 
+    IF NOT EXISTS (SELECT 1 FROM users WHERE user_id = NEW.user_id AND role = 'student' AND status = 'active') THEN
+        RAISE EXCEPTION 'Only active students may respond';
+    END IF;
+    IF NEW.status <> 'pending' THEN
+        RAISE EXCEPTION 'A new response must be pending';
+    END IF;
     IF v_author_id = NEW.user_id THEN
         RAISE EXCEPTION 'A user cannot respond to their own application';
     END IF;
 
-    IF v_application_status <> 'open' THEN
+    IF NOT EXISTS (SELECT 1 FROM users WHERE user_id=v_author_id AND status='active' AND role='student') THEN
+        RAISE EXCEPTION 'Application author is not active';
+    END IF;
+    IF v_application_status <> 'open' OR EXISTS (SELECT 1 FROM applications a JOIN events e ON e.event_id=a.event_id WHERE a.application_id=NEW.application_id AND (e.status <> 'published' OR e.application_deadline < CURRENT_DATE)) THEN
         RAISE EXCEPTION 'Responses are accepted only for open applications';
     END IF;
 
@@ -312,13 +325,13 @@ CREATE TRIGGER trg_responses_validate_before_insert
 BEFORE INSERT ON responses
 FOR EACH ROW EXECUTE FUNCTION validate_response_submission();
 
--- При переводе мероприятия в архив все открытые заявки по нему закрываются.
+-- При архивировании или снятии с публикации связанные заявки закрываются.
 CREATE OR REPLACE FUNCTION close_applications_when_event_archived()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 AS $$
 BEGIN
-    IF NEW.status = 'archived' AND OLD.status IS DISTINCT FROM NEW.status THEN
+    IF NEW.status IN ('archived', 'unpublished') AND OLD.status IS DISTINCT FROM NEW.status THEN
         UPDATE applications
            SET status = 'closed'
          WHERE event_id = NEW.event_id
@@ -332,4 +345,61 @@ CREATE TRIGGER trg_events_close_applications_on_archive
 AFTER UPDATE OF status ON events
 FOR EACH ROW EXECUTE FUNCTION close_applications_when_event_archived();
 
+-- Проверка автора и мероприятия при создании/открытии заявки.
+CREATE FUNCTION validate_application() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' OR NEW.status = 'open' THEN
+        IF NOT EXISTS (SELECT 1 FROM users WHERE user_id=NEW.author_id AND role='student' AND status='active') THEN
+            RAISE EXCEPTION 'Only active students may publish applications';
+        END IF;
+        IF NEW.event_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM events WHERE event_id=NEW.event_id AND status='published' AND application_deadline >= CURRENT_DATE) THEN
+            RAISE EXCEPTION 'Event does not accept applications';
+        END IF;
+    END IF;
+    RETURN NEW;
+END; $$;
+CREATE TRIGGER trg_validate_application BEFORE INSERT OR UPDATE OF status, event_id, author_id ON applications
+FOR EACH ROW EXECUTE FUNCTION validate_application();
+
+-- Единственная операция принятия решения. Блокировки строки заявки и отклика
+-- не позволяют принять два отклика на последнее место. Решение необратимо.
+CREATE FUNCTION decide_response(p_author bigint, p_response bigint, p_decision text)
+RETURNS void LANGUAGE plpgsql AS $$
+DECLARE v_app bigint; v_response_status text; v_author bigint; v_places int; v_status text; v_event bigint; v_candidate bigint;
+BEGIN
+    IF p_decision IS NULL OR p_decision NOT IN ('accepted','rejected') THEN RAISE EXCEPTION 'Invalid decision'; END IF;
+    SELECT application_id INTO STRICT v_app FROM responses WHERE response_id=p_response;
+    SELECT author_id, available_places, status, event_id INTO STRICT v_author,v_places,v_status,v_event
+        FROM applications WHERE application_id=v_app FOR UPDATE;
+    SELECT status,user_id INTO STRICT v_response_status,v_candidate FROM responses WHERE response_id=p_response AND application_id=v_app FOR UPDATE;
+    IF v_author IS DISTINCT FROM p_author OR NOT EXISTS (SELECT 1 FROM users WHERE user_id=p_author AND role='student' AND status='active') THEN RAISE EXCEPTION 'Not authorized'; END IF;
+    IF v_response_status <> 'pending' THEN RAISE EXCEPTION 'Response already decided'; END IF;
+    IF p_decision='accepted' THEN
+        IF v_status <> 'open' OR v_places <= 0 OR NOT EXISTS (SELECT 1 FROM users WHERE user_id=v_candidate AND status='active' AND role='student') OR (v_event IS NOT NULL AND NOT EXISTS (SELECT 1 FROM events WHERE event_id=v_event AND status='published' AND application_deadline>=CURRENT_DATE)) THEN RAISE EXCEPTION 'No available place or inactive candidate/event'; END IF;
+        UPDATE applications SET available_places=available_places-1 WHERE application_id=v_app;
+    END IF;
+    UPDATE responses SET status=p_decision WHERE response_id=p_response;
+END; $$;
+
+-- Ежедневный вызов серверным планировщиком; прошедший срок закрывает набор,
+-- завершившееся мероприятие архивируется на следующий день после end_date.
+CREATE FUNCTION refresh_event_statuses() RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+    UPDATE events SET status='archived' WHERE end_date < CURRENT_DATE AND status <> 'archived';
+    UPDATE applications a SET status='closed' FROM events e WHERE a.event_id=e.event_id AND a.status='open' AND (e.application_deadline < CURRENT_DATE OR e.status <> 'published');
+END; $$;
+
+-- При блокировке студента закрываются его открытые заявки.
+CREATE FUNCTION close_applications_on_block() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.status='blocked' AND OLD.status IS DISTINCT FROM NEW.status THEN
+        UPDATE applications SET status='closed' WHERE author_id=NEW.user_id AND status='open';
+    END IF;
+    RETURN NEW;
+END; $$;
+CREATE TRIGGER trg_users_close_applications_on_block AFTER UPDATE OF status ON users
+FOR EACH ROW EXECUTE FUNCTION close_applications_on_block();
+
+-- Приложение вызывает decide_response вместо прямого UPDATE статуса отклика.
+-- Авторизация API и доставка уведомлений относятся к серверному слою.
 COMMIT;

@@ -1,7 +1,7 @@
 -- ============================================================
 -- Abstracteam: тестовое заполнение физической модели БД
 -- СУБД: PostgreSQL
--- Заполняются все 11 таблиц согласно abstracteam_schema.sql.
+-- Заполняются все 11 таблиц согласно 01_create_database.sql.
 -- Запускать на пустой БД после создания схемы.
 -- Даты мероприятий вычисляются относительно CURRENT_DATE.
 -- Пароли и токены ниже являются демонстрационными заглушками,
@@ -17,12 +17,12 @@ BEGIN;
 INSERT INTO users (full_name, email, password_hash, role, status) VALUES
     ('Павел Смирнов',  'admin@abstracteam.local',  'demo_hash_admin',   'admin',   'active'),
     ('Анна Смирнова',  'anna@abstracteam.local',   'demo_hash_anna',    'student', 'active'),
-    ('Иван Петров',    'ivan@abstracteam.local',   'demo_hash_ivan',    'student', 'active'),
+    ('Иван Тушин',    'ivan@abstracteam.local',   'demo_hash_ivan',    'student', 'active'),
     ('Мария Соколова', 'maria@abstracteam.local',  'demo_hash_maria',   'student', 'active'),
     ('Дмитрий Кузнецов','dmitry@abstracteam.local','demo_hash_dmitry',  'student', 'active'),
     ('Елена Волкова',  'elena@abstracteam.local',  'demo_hash_elena',   'student', 'active'),
     ('Артём Морозов',  'artem@abstracteam.local',  'demo_hash_artem',   'student', 'active'),
-    ('София Лебедева', 'sofia@abstracteam.local',  'demo_hash_sofia',   'student', 'active'),
+    ('Ксения Лаврова', 'sofia@abstracteam.local',  'demo_hash_sofia',   'student', 'active'),
     ('Никита Орлов',   'nikita@abstracteam.local', 'demo_hash_nikita',  'student', 'active'),
     ('Ольга Романова', 'olga@abstracteam.local',   'demo_hash_olga',    'student', 'inactive'),
     ('Борис Егоров',   'boris@abstracteam.local',  'demo_hash_boris',   'student', 'blocked');
@@ -31,11 +31,11 @@ INSERT INTO users (full_name, email, password_hash, role, status) VALUES
 -- 2. ПРОФИЛИ СТУДЕНТОВ
 -- ============================================================
 
-INSERT INTO student_profiles (user_id, about, telegram)
-SELECT u.user_id, p.about, p.telegram
+INSERT INTO student_profiles (user_id, about, telegram, study_year)
+SELECT u.user_id, p.about, p.telegram, 3
 FROM (VALUES
     ('anna@abstracteam.local',   'Изучаю машинное обучение и разработку интеллектуальных систем.', '@anna_smirnova'),
-    ('ivan@abstracteam.local',   'Frontend-разработчик. Интересуюсь интерфейсами и командными проектами.', '@ivan_petrov'),
+    ('ivan@abstracteam.local',   'Frontend-разработчик. Интересуюсь интерфейсами и командными проектами.', '@ivan_t'),
     ('maria@abstracteam.local',  'Занимаюсь анализом данных и научными исследованиями.', '@maria_sokolova'),
     ('dmitry@abstracteam.local', 'Разрабатываю на Java и C++. Участвую в хакатонах.', '@dima_kuznetsov'),
     ('elena@abstracteam.local',  'Интересуюсь Data Science, ML и стартапами.', '@elena_volkova'),
@@ -164,21 +164,21 @@ INSERT INTO events (
     participation_conditions, source_url, status
 ) VALUES
     (
-        'AI Hackathon 2026', 'hackathon', 'Искусственный интеллект и машинное обучение',
+        'Цифровой прорыв: студенческий трек', 'hackathon', 'Искусственный интеллект и машинное обучение',
         'Командная разработка прототипов решений на основе искусственного интеллекта.',
         CURRENT_DATE + 7, CURRENT_DATE + 14, CURRENT_DATE + 16,
         'Студенческие команды от 2 до 5 человек.',
         'https://example.com/ai-hackathon', 'published'
     ),
     (
-        'Студенческая научная конференция', 'conference', 'Наука и информационные технологии',
+        'Неделя науки: ИТ-секция', 'conference', 'Наука и информационные технологии',
         'Конференция для представления исследовательских и прикладных проектов студентов.',
         CURRENT_DATE + 10, CURRENT_DATE + 20, CURRENT_DATE + 20,
         'Принимаются тезисы студентов и аспирантов.',
         'https://example.com/student-conference', 'published'
     ),
     (
-        'Case Battle: цифровые решения', 'case_championship', 'Цифровая трансформация бизнеса',
+        'Case Battle: аналитика данных', 'case_championship', 'Цифровая трансформация бизнеса',
         'Командам предстоит разработать решение практического бизнес-кейса.',
         CURRENT_DATE + 5, CURRENT_DATE + 12, CURRENT_DATE + 13,
         'Участие индивидуальное или в команде до 4 человек.',
@@ -222,16 +222,16 @@ SELECT
     seed.available_places,
     seed.status
 FROM (VALUES
-    ('AI Hackathon 2026', 'anna@abstracteam.local',
+    ('Цифровой прорыв: студенческий трек', 'anna@abstracteam.local',
      'Ищем ML-инженера в команду',
-     'Разрабатываем интеллектуальный сервис. Нужен участник с опытом Python и ML.', 2, 'open'),
-    ('AI Hackathon 2026', 'ivan@abstracteam.local',
+     'Разрабатываем интеллектуальный сервис. Нужен участник с опытом Python и ML.', 3, 'open'),
+    ('Цифровой прорыв: студенческий трек', 'ivan@abstracteam.local',
      'Нужен frontend-разработчик',
      'Ищем разработчика интерфейса для демонстрации нашего AI-продукта.', 1, 'open'),
-    ('Студенческая научная конференция', 'maria@abstracteam.local',
+    ('Неделя науки: ИТ-секция', 'maria@abstracteam.local',
      'Ищем соавтора для научной статьи',
-     'Нужен соавтор для исследования методов анализа данных.', 2, 'open'),
-    ('Case Battle: цифровые решения', 'dmitry@abstracteam.local',
+     'Нужен соавтор для исследования методов анализа данных.', 3, 'open'),
+    ('Case Battle: аналитика данных', 'dmitry@abstracteam.local',
      'Собираем команду для Case Battle',
      'Ищем участников с навыками разработки и проектирования решений.', 3, 'open'),
     (NULL, 'elena@abstracteam.local',
@@ -239,7 +239,7 @@ FROM (VALUES
      'Общая заявка: хотим создать учебный проект по машинному обучению.', 2, 'open'),
     ('Data Science Weekend', 'artem@abstracteam.local',
      'Ищем разработчика интерфейса',
-     'Для проекта по визуализации данных нужен frontend-разработчик.', 1, 'open'),
+     'Для проекта по визуализации данных нужен frontend-разработчик.', 2, 'open'),
     (NULL, 'sofia@abstracteam.local',
      'Набор в команду завершён',
      'Демонстрационная закрытая заявка с нулём свободных мест.', 0, 'open')
@@ -280,7 +280,7 @@ JOIN tags t ON t.category = seed.category AND t.name = seed.tag_name;
 -- Пользователь не откликается на собственную заявку.
 -- Все указанные заявки открыты, поэтому триггер проверки откликов пропускает записи.
 INSERT INTO responses (application_id, user_id, message, status)
-SELECT a.application_id, u.user_id, seed.message, seed.status
+SELECT a.application_id, u.user_id, seed.message, 'pending'
 FROM (VALUES
     ('Ищем ML-инженера в команду', 'ivan@abstracteam.local',
      'Могу разработать интерфейс и интегрировать его с API.', 'pending'),
@@ -313,6 +313,17 @@ FROM (VALUES
 JOIN applications a ON a.title = seed.application_title
 JOIN users u ON LOWER(u.email) = LOWER(seed.responder_email);
 
+-- Применяем исторические решения через ту же операцию, что и приложение.
+SELECT decide_response(a.author_id,r.response_id,x.decision)
+FROM (VALUES
+ ('Ищем ML-инженера в команду','sofia@abstracteam.local','accepted'),
+ ('Нужен frontend-разработчик','artem@abstracteam.local','rejected'),
+ ('Ищем соавтора для научной статьи','sofia@abstracteam.local','accepted'),
+ ('Ищем единомышленников для ML-проекта','ivan@abstracteam.local','rejected'),
+ ('Ищем разработчика интерфейса','nikita@abstracteam.local','accepted')
+) x(title,email,decision) JOIN applications a ON a.title=x.title
+JOIN users u ON u.email=x.email JOIN responses r ON r.application_id=a.application_id AND r.user_id=u.user_id;
+
 -- ============================================================
 -- 10. УВЕДОМЛЕНИЯ
 -- ============================================================
@@ -325,7 +336,7 @@ FROM (VALUES
     ('anna@abstracteam.local',   'response_activity', 'email',  'Отклик принят',
      'Один из откликов на вашу заявку был принят.', CURRENT_TIMESTAMP - INTERVAL '1 day'),
     ('ivan@abstracteam.local',   'new_application',   'in_app', 'Новая заявка',
-     'Опубликована новая заявка на поиск команды для AI Hackathon 2026.', NULL::timestamptz),
+     'Опубликована новая заявка на поиск команды для Цифровой прорыв: студенческий трек.', NULL::timestamptz),
     ('maria@abstracteam.local',  'response_activity', 'in_app', 'Новый отклик',
      'На вашу заявку для научной конференции поступил отклик.', NULL::timestamptz),
     ('dmitry@abstracteam.local', 'response_activity', 'email',  'Отклик на заявку',
@@ -340,6 +351,22 @@ FROM (VALUES
      'Опубликована заявка, соответствующая вашим интересам.', NULL::timestamptz)
 ) AS seed(email, category, channel, title, body, read_at)
 JOIN users u ON LOWER(u.email) = LOWER(seed.email);
+
+-- Привязка демонстрационных уведомлений к объектам.
+UPDATE notifications n SET application_id=a.application_id
+FROM applications a, users u WHERE n.user_id=u.user_id AND
+ (u.email,n.title,a.title) IN (
+ ('anna@abstracteam.local','Новый отклик','Ищем ML-инженера в команду'),
+ ('anna@abstracteam.local','Отклик принят','Ищем ML-инженера в команду'),
+ ('ivan@abstracteam.local','Новая заявка','Ищем ML-инженера в команду'),
+ ('maria@abstracteam.local','Новый отклик','Ищем соавтора для научной статьи'),
+ ('dmitry@abstracteam.local','Отклик на заявку','Собираем команду для Case Battle'),
+ ('elena@abstracteam.local','Новая заявка','Ищем соавтора для научной статьи'),
+ ('sofia@abstracteam.local','Отклик принят','Ищем ML-инженера в команду'),
+ ('nikita@abstracteam.local','Новая заявка','Ищем разработчика интерфейса'));
+UPDATE notifications n SET event_id=e.event_id FROM events e WHERE n.category='event_changed' AND e.name='Data Science Weekend';
+UPDATE notifications n SET response_id=r.response_id FROM responses r,users u
+WHERE n.user_id=u.user_id AND u.email='sofia@abstracteam.local' AND n.title='Отклик принят' AND r.user_id=u.user_id AND r.application_id=n.application_id;
 
 -- ============================================================
 -- 11. НАСТРОЙКИ УВЕДОМЛЕНИЙ
